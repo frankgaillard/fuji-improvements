@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Viewer tweaks
 // @namespace    frankgaillard.viewer-tweaks
-// @version      0.36.0
+// @version      0.36.1
 // @description  Personal display preferences.
 // @match        https://pacs.mh.org.au/ImageViewer/*
 // @grant        none
@@ -924,7 +924,7 @@
           // glyph (its box is taller than the icon).
           let g = null;
           if (el.matches('.Text_FI_IV')) { const rg = document.createRange(); rg.selectNodeContents(el); const b = rg.getBoundingClientRect(); if (b.width && b.height) g = b; }
-          const inner = el.matches('.Vtype_FI_IV') && el.querySelector('.fmsicons, [class*="mode"]');
+          const inner = el.matches('.Vtype_FI_IV') && (el.querySelector(':scope > .vt-cmp') || el.querySelector('.fmsicons, [class*="mode"]'));
           g = g || (inner && box(inner)) || r;
           return { el, still, x: r.left - ix, y: r.top - iy, gx: g.left - ix, gy: g.top - iy, gw: g.width, gh: g.height };
         }).filter(Boolean);
@@ -1748,7 +1748,7 @@
       c.__vtCtx = { kind: 'slab', t, fvm };
       // The viewer's own icon for this, in the same frame, is hidden.
       const icon = quiet(() => div.closest('[id^="FrameView"]').querySelector('.Vtype_FI_IV'));
-      if (icon) { if (!icon.hasAttribute('data-vt-gone')) icon.setAttribute('data-vt-gone', ''); slabIconsNow.add(icon); }
+      if (icon && !icon.querySelector(':scope > .vt-cmp')) { if (!icon.hasAttribute('data-vt-gone')) icon.setAttribute('data-vt-gone', ''); slabIconsNow.add(icon); }
       return div;
     }
     // Icons hidden this pass and the last; one no longer under a bar comes back.
@@ -4722,9 +4722,9 @@
   // Compare similar series (Alt+G): the viewer offers every study in the
   // history that isn't this one, and the same study held in a second
   // archive counts as another, so a series can be compared with itself.
-  // The list is cut to studies from the same archive as the series picked,
-  // with no study twice (the first entry, this study, always stays). Only
-  // the studies' identifiers are looked at.
+  // Each study is now offered once (the picked series' own copy wins; the
+  // first entry, this study, otherwise stays). Only the studies'
+  // identifiers are looked at.
   function patchCompare() {
     const V = findNS(), M = V && V.MainViewModel, P = M && M.prototype, E = V && V.ExtOperation;
     if (!P || typeof P.notifyContainer !== 'function' || !E || E.SameSeriesComparisons === undefined) return false;
@@ -4742,12 +4742,11 @@
             const uid = id.studyInstanceId;
             // (the picked series' own study wins over another copy of it)
             if (hasPick && uid && uid === pick.studyInstanceId && !same(id)) return false;
-            if (i > 0 && ds && id.dataSource && low(id.dataSource) !== ds) return false;
             if (uid) { if (seen.has(uid)) return false; seen.add(uid); }
             return true;
           });
           if (keep.length < 2) {
-            toast('No other study from the same archive to compare with.', { getBoundingClientRect: () => ({ bottom: 56, right: window.innerWidth / 2 + 170 }) });
+            toast('No other study to compare with.', { getBoundingClientRect: () => ({ bottom: 56, right: window.innerWidth / 2 + 170 }) });
             return undefined;
           }
           m.studyIds = keep;
@@ -4758,6 +4757,53 @@
     return true;
   }
   let cmpDone = false;
+  // The view-type icon by each view's flag (one slice or a slab: the slab
+  // bar says that now) gives way to a Compare button, the same as Alt+G
+  // for that view's series.
+  addStyle(`
+    html.vt-cmp-on [id^="FrameView"] .Vtype_FI_IV > :not(.vt-cmp) { display: none !important; }
+    .Vtype_FI_IV > .vt-cmp { display: inline-flex !important; align-items: center; justify-content: center; width: 18px; height: 18px;
+      margin: 0; padding: 0; border: 0; background: none; color: ${C.soft}; cursor: pointer; pointer-events: auto; vertical-align: middle; }
+    .Vtype_FI_IV > .vt-cmp:hover { color: ${C.bright}; }
+    .Vtype_FI_IV > .vt-cmp svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  `);
+  const CMP_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z M12 5v14"/></svg>';
+  // The view the icon belongs to (the one in focus, if it is in that frame).
+  function tileOfFrame(V, frame) {
+    const mvm = tryq(() => V.MainViewModel.getInstance());
+    if (!mvm) return null;
+    const inFrame = (t) => tryq(() => frame.contains(t.getTileView().getTileViewportDiv()));
+    const f = tryq(() => mvm.getTileInFocus());
+    if (f && inFrame(f)) return f;
+    for (const k of tryq(() => mvm.getFrameVMKeys()) || []) {
+      for (const t of tryq(() => mvm.getFrameViewModel(k).getTileViewModelArray()) || []) {
+        if (inFrame(t) && tryq(() => t.getTileView().getTileViewportDiv().getBoundingClientRect().width)) return t;
+      }
+    }
+    return null;
+  }
+  function compareFrom(btn) {
+    const V = findNS(), frame = btn.closest('[id^="FrameView"]'), t = V && frame && tileOfFrame(V, frame);
+    const A = V && V.ActionMessageType, h = tryq(() => V.MainViewModel.getInstance().getEventHandler());
+    if (!t || !A || A.CompareSimilarSeries === undefined || !h) return;
+    // (that view in focus first, as a click on it would)
+    tryq(() => V.MainViewModel.getInstance().focusTile(t, true));
+    tryq(() => h.executeActionByType(A.CompareSimilarSeries, (V.ViewType && V.ViewType.Viewer) ?? 0, '', null, t));
+  }
+  function compareIcons() {
+    const on = prefs.on && !!findNS();
+    document.documentElement.classList.toggle('vt-cmp-on', on);
+    for (const v of document.querySelectorAll('[id^="FrameView"] .Vtype_FI_IV')) {
+      let b = v.querySelector(':scope > .vt-cmp');
+      if (!on) { if (b) b.remove(); continue; }
+      if (b) { if (v.firstElementChild !== b) v.insertBefore(b, v.firstChild); continue; }
+      b = document.createElement('span');
+      b.className = 'vt-cmp'; b.setAttribute('role', 'button'); b.title = 'Compare with priors (Alt+G)'; b.innerHTML = CMP_SVG;
+      for (const ev of ['pointerdown', 'mousedown', 'dblclick', 'contextmenu']) b.addEventListener(ev, (e) => { e.stopPropagation(); if (ev !== 'contextmenu') e.preventDefault(); });
+      b.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); compareFrom(b); });
+      v.insertBefore(b, v.firstChild);
+    }
+  }
   // The SR/PDF button does nothing for a study with no structured report or
   // PDF, so it looks switched off there. Only the series' type codes are
   // checked; nothing else about the study is read.
@@ -4794,7 +4840,7 @@
       if (h > 40 && h < 400 && Math.abs(h - b.height) >= 1) { bx.style.setProperty('height', h + 'px', 'important'); bx.dataset.vtFit = '1'; }
     }
   };
-  setInterval(() => { placeSkinBtn(); alignSkinBtn(); studyBoxFit(); srIcon(); if (!cmpDone) cmpDone = !!patchCompare(); }, 1000);
+  setInterval(() => { placeSkinBtn(); alignSkinBtn(); studyBoxFit(); srIcon(); if (!cmpDone) cmpDone = !!patchCompare(); compareIcons(); }, 1000);
   setInterval(reportPage, 100);
   window.addEventListener('keydown', (e) => {
     if (!(e.altKey && e.shiftKey && e.code === 'KeyL') || e.repeat) return;
