@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Viewer tweaks
 // @namespace    frankgaillard.viewer-tweaks
-// @version      0.35.2
+// @version      0.36.0
 // @description  Personal display preferences.
 // @match        https://pacs.mh.org.au/ImageViewer/*
 // @grant        none
@@ -3279,9 +3279,13 @@
       .vt-dock-b > .vt-dock-sd:not([style*="none"]) { display: flex !important; }
       .vt-dock-b > .vt-dock-sd .cell_Dialog_IV:not([style*="none"]) { display: flex !important; align-items: center; gap: 10px; flex: 1; width: auto !important; height: auto !important; margin: 0 !important; padding: 0 !important; }
       .vt-dock-b > .vt-dock-sd label { margin: 0 !important; white-space: nowrap; width: auto !important; }
-      .vt-dock .Export_SD_Input_IV { position: static !important; flex: 1; min-width: 80px; width: auto !important; height: 28px !important; box-sizing: border-box;
+      .vt-dock-b > .vt-dock-fn { flex: 1 1 320px; min-width: 260px; display: flex; align-items: center; gap: 10px; }
+      .vt-dock-b > .vt-dock-fn[hidden] { display: none; }
+      .vt-dock-b > .vt-dock-sd.vt-sd-off { display: none !important; }
+      .vt-dock-fn .vt-lab { white-space: nowrap; }
+      .vt-dock .Export_SD_Input_IV, .vt-dock .vt-fname { position: static !important; flex: 1; min-width: 80px; width: auto !important; height: 28px !important; box-sizing: border-box;
         margin: 0 !important; padding: 0 8px !important; background: ${C.deep} !important; color: ${C.bright} !important; border: 1px solid ${C.line} !important; border-radius: 7px !important; }
-      .vt-dock .Export_SD_Input_IV:focus { outline: none; border-color: ${C.accent} !important; }
+      .vt-dock .Export_SD_Input_IV:focus, .vt-dock .vt-fname:focus { outline: none; border-color: ${C.accent} !important; }
       .vt-dock .Export_Button_Div_IV { display: grid !important; grid-auto-flow: column; grid-auto-columns: 1fr; direction: rtl; gap: 8px; margin: 0 0 0 auto !important; width: auto !important; height: auto !important; position: static !important; float: none !important; }
       .vt-dock .Export_Button_Div_IV .btn_IV { direction: ltr; float: none !important; margin: 0 !important; min-width: 84px; height: 28px !important; box-sizing: border-box; padding: 0 12px !important;
         background: ${C.bg1} !important; color: ${C.bright} !important; border: 1px solid ${C.line} !important; border-radius: 7px !important; box-shadow: none !important; }
@@ -3302,6 +3306,9 @@
       .vt-dock .vt-body .dropDown_DD_IV .header_DD_IV { box-sizing: border-box; border: 1px solid ${C.line} !important; border-radius: 7px !important; }
       .vt-dock .vt-scope { display: inline-flex; border: 1px solid ${C.line}; border-radius: 7px; overflow: hidden; height: 28px; box-sizing: border-box; }
       .vt-dock .vt-scope[hidden] { display: none; }
+      /* The type list opens upwards in full, no scrolling. */
+      .vt-dock #exportOptions_DD_IV { position: relative; }
+      .vt-dock #exportOptions_DD_IV_dropList_ul { position: absolute !important; top: auto !important; bottom: calc(100% + 4px) !important; left: 0; margin: 0 !important; max-height: none !important; height: auto !important; overflow-y: visible !important; }
       .vt-dock .vt-scope button { height: 26px; background: ${C.bg1}; color: ${C.soft}; border: 0; padding: 0 12px; font: 12px ${SANS}; cursor: pointer; }
       .vt-dock .vt-scope button + button { border-left: 1px solid ${C.line}; }
       .vt-dock .vt-scope button.on { background: ${C.sel}; color: ${C.bright}; }
@@ -3911,6 +3918,9 @@
       document.documentElement.classList.toggle('vt-exp-on', on);
       if (on) {
         exp.sess = (exp.sess || 0) + 1;
+        exp.fileName = null;
+        const dk0 = exp.dlg && exp.dlg.__vtDock;
+        if (dk0 && dk0.fi) { dk0.fi.value = ''; dk0.fi.__vtTyped = false; }
         // Reopened while the last export's preview was still held: put it
         // back now, so it isn't taken as the view to return to.
         if (exp.heldPv) { const h = exp.heldPv; exp.heldPv = null; exp.pvHold = null; quiet(() => expPvEnd(h)); }
@@ -3939,6 +3949,28 @@
       }
       return on;
     }
+    const cleanName = (s) => {
+      let n = String(s || '').replace(/[\\/:*?"<>|\u0000-\u001f\u007f-\u009f‎‏‪-‮⁦-⁩]+/g, '_').replace(/\s+/g, ' ').slice(0, 120).trim();
+      n = n.replace(/^[. ]+/, '').replace(/[. ]+$/, '');
+      if (/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(n)) n = '_' + n;
+      return n;
+    };
+    // The viewer names every download the same; an MPR export gets the
+    // file name from the panel (only within 2 minutes of pressing Export).
+    function patchFileName(V) {
+      const X = V.Exporter;
+      if (!X || X.__vtFN || typeof X.getFileName !== 'function') return;
+      X.__vtFN = true;
+      const g = X.getFileName;
+      X.getFileName = function () {
+        const out = g.apply(this, arguments), f = exp.fileName, T = V.ExportType || {}, t = arguments[1];
+        if (!f || Date.now() - f.t > 120000 || typeof out !== 'string') return out;
+        // (only for the type pressed; several images come as one zip)
+        if (t !== f.type && !(t === T.ZIP && (f.type === T.PNG || f.type === T.JPEG))) return out;
+        const i = out.lastIndexOf('.');
+        return f.n + (i > 0 ? out.slice(i) : '');
+      };
+    }
     function patchExport(V) {
       const P = V.ExportDlg && V.ExportDlg.prototype;
       if (!P || P.__vtExp) return;
@@ -3961,6 +3993,11 @@
         P.onBtnExport = function () {
           if (enabled) quiet(() => expNoText(this));
           const mine = this === exp.dlg && expSync();
+          // The name the download is saved under (MPR export, other than
+          // Save to PACS); every press sets it or clears it.
+          exp.fileName = null;
+          const dk = this.__vtDock;
+          if (mine && enabled && dk && dk.fn && !dk.fn.hidden) { const n = cleanName(dk.fi.value); if (n) exp.fileName = { n, t: Date.now(), type: this.exportParams && this.exportParams.expType }; }
           let back = null;
           if (mine) {
             try {
@@ -4003,6 +4040,7 @@
       const V = NS();
       if (!V) return;
       try { patchExport(V); } catch (e) { /* not loaded yet */ }
+      try { patchFileName(V); } catch (e) { /* not loaded yet */ }
       const on = expSync();
       // A 2x2 not ready as the dialog opened: the preview starts once it is
       // (the view exported from is put back as it was first).
@@ -4083,6 +4121,14 @@
       if (d.labelImgCount && box.contains(d.labelImgCount)) { d.labelImgCount.classList.add('vt-dock-count'); a.appendChild(d.labelImgCount); }
       const sd = box.querySelector('.Export_SD_Input_IV'), sdRow = sd && sd.closest('.row_Dialog_IV');
       if (sdRow) { sdRow.classList.add('vt-dock-sd'); b.appendChild(sdRow); }
+      // The other types: the name the export is saved under.
+      const fn = document.createElement('div');
+      fn.className = 'vt-dock-fn'; fn.hidden = true;
+      fn.innerHTML = '<span class="vt-lab">File name:</span><input type="text" class="vt-fname" spellcheck="false" maxlength="120">';
+      const fi = fn.querySelector('input');
+      fi.addEventListener('input', (e) => { if (e.isTrusted) fi.__vtTyped = true; });
+      fi.addEventListener('keydown', (e) => e.stopPropagation());
+      b.appendChild(fn);
       const btns = box.querySelector('.Export_Button_Div_IV');
       if (btns) b.appendChild(btns);
       box.insertBefore(a, box.firstChild);
@@ -4090,7 +4136,7 @@
       const foot = box.querySelector('.footer_Dialog_IV');
       box.insertBefore(b, foot ? foot.nextSibling : null);
       box.classList.add('vt-dock');
-      d.__vtDock = { h, a, b, sc };
+      d.__vtDock = { h, a, b, sc, fn, fi };
       if (exp.bar && exp.bar.__vtDlg === d) a.appendChild(exp.bar);
       dockTidy(d);
       return d.__vtDock;
@@ -4107,6 +4153,15 @@
       if (!P || !V.ExportScope || P.scope !== V.ExportScope.ThreeD) return;
       if (V.ExportType && V.ExportType.Save !== undefined && P.expType !== V.ExportType.Save) return;
       if (!sd.getBoundingClientRect().width) return;
+      const desc = seriesDescOf(d);
+      sd.__vtFilled = true;
+      if (!desc) return;
+      sd.value = desc + ' reformat';
+      P.seriesDesc = sd.value;
+      for (const t of ['input', 'change']) sd.dispatchEvent(new Event(t, { bubbles: true }));
+    }
+    // The shown series' own description (only to fill these fields).
+    function seriesDescOf(d) {
       const tm = quiet(() => d.tvm.getTileModel());
       const desc = [
         () => tm.getImageData().imgInfo.series.description,
@@ -4115,11 +4170,7 @@
         () => d.tvm.getParentFrame().getFrameModel().getSeriesData().getSeriesDescription(),
         () => d.tvm.getParentFrame().getFrameModel().getSeriesData().description
       ].map(quiet).find((x) => typeof x === 'string' && x.trim());
-      sd.__vtFilled = true;
-      if (!desc) return;
-      sd.value = desc.trim() + ' reformat';
-      P.seriesDesc = sd.value;
-      for (const t of ['input', 'change']) sd.dispatchEvent(new Event(t, { bubbles: true }));
+      return desc ? desc.trim() : '';
     }
     // Each frame: which of the type's own options show (ones that can be
     // used, and not the 3D range fields the bar stands in for), the range
@@ -4132,7 +4183,8 @@
       for (const body of box.querySelectorAll(':scope > .vt-body')) {
         let any = false;
         for (const r of body.querySelectorAll('.row_Dialog_IV')) {
-          const use = !(exp.on && r.classList.contains('vt-exp-hide')) && !(enabled && r.classList.contains('vt-notext')) && !(r.querySelector('#radScope') && dk.sc && dk.sc.children.length) && r.style.display !== 'none' &&
+          // (an MPR export offers no more than Save to PACS does)
+          const use = !exp.on && !(enabled && r.classList.contains('vt-notext')) && !(r.querySelector('#radScope') && dk.sc && dk.sc.children.length) && r.style.display !== 'none' &&
             [...r.querySelectorAll('.cell_Dialog_IV')].some((c) => c.style.display !== 'none' &&
               [...c.querySelectorAll('input, button, select')].some((x) => !x.disabled && !x.closest('.disable') && x.style.display !== 'none'));
           r.classList.toggle('vt-row-off', !use);
@@ -4146,7 +4198,8 @@
           const i = v !== undefined && box.querySelector('#radScope_' + v);
           return i && !i.disabled && !i.closest('.disable');
         });
-        const show = opts.length > 1 && !(T && P.expType === T.Save);
+        const show = opts.length > 1 && !(T && P.expType === T.Save) && !exp.on;
+        if (exp.on && S.ThreeD !== undefined && P.scope !== S.ThreeD && opts.some(([v]) => v === S.ThreeD)) quiet(() => { d.setRadioSelection(d.radScope, String(S.ThreeD)); d.onChangeExportScope(); });
         const key = show ? opts.map((o) => o.join(':')).join() : '';
         if (dk.sc.__vtKey !== key) {
           dk.sc.__vtKey = key;
@@ -4156,6 +4209,19 @@
         for (const k of dk.sc.children) k.classList.toggle('on', String(P.scope) === k.dataset.s);
       }
       if (enabled) expNoText(d);
+      // File name, for the types that download: as the series description
+      // (until typed in).
+      if (dk.fn) {
+        const want = exp.on && !!(T && P && P.expType !== T.Save);
+        dk.fn.hidden = !want;
+        const sdRow = dk.b.querySelector('.vt-dock-sd');
+        if (sdRow) sdRow.classList.toggle('vt-sd-off', want);
+        if (want && !dk.fi.__vtTyped && document.activeElement !== dk.fi) {
+          const sd = d.editSD, own = (sd && sd.value.trim()) || seriesDescOf(d), v = own && sd && sd.value.trim() ? own : own ? own + ' reformat' : '';
+          if (v && dk.fi.value !== v) dk.fi.value = v;
+        }
+      }
+      if (exp.on && P) { if (d.checkMask && quiet(() => d.getChecked(d.checkMask))) quiet(() => d.setChecked(d.checkMask, false)); P.showMasks = false; }
       if (d.btnCancel) d.btnCancel.classList.toggle('vt-gone', enabled);
       // The summary: projection, slab and how many images.
       const sum = dk.h && dk.h.querySelector('.vt-sum-t');
@@ -4653,6 +4719,45 @@
       if (d.URL !== 'about:blank' || (d.body && d.body.childNodes.length) || (f.vtWait = (f.vtWait || 0) + 1) > 10) ok();
     }
   };
+  // Compare similar series (Alt+G): the viewer offers every study in the
+  // history that isn't this one, and the same study held in a second
+  // archive counts as another, so a series can be compared with itself.
+  // The list is cut to studies from the same archive as the series picked,
+  // with no study twice (the first entry, this study, always stays). Only
+  // the studies' identifiers are looked at.
+  function patchCompare() {
+    const V = findNS(), M = V && V.MainViewModel, P = M && M.prototype, E = V && V.ExtOperation;
+    if (!P || typeof P.notifyContainer !== 'function' || !E || E.SameSeriesComparisons === undefined) return false;
+    if (P.__vtCmp) return true;
+    P.__vtCmp = true;
+    const f = P.notifyContainer;
+    P.notifyContainer = function (m) {
+      try {
+        if (prefs.on && m && m.operation === E.SameSeriesComparisons && (m.mgLayoutStepId === undefined || m.mgLayoutStepId === null) && Array.isArray(m.studyIds) && m.studyIds.length > 1 && m.studyId) {
+          const low = (x) => (x ? String(x).toLowerCase() : ''), pick = m.studyId, ds = low(pick.dataSource);
+          const same = (id) => id && id.studyInstanceId === pick.studyInstanceId && low(id.dataSource) === ds;
+          const hasPick = m.studyIds.some(same), seen = new Set();
+          const keep = m.studyIds.filter((id, i) => {
+            if (!id) return false;
+            const uid = id.studyInstanceId;
+            // (the picked series' own study wins over another copy of it)
+            if (hasPick && uid && uid === pick.studyInstanceId && !same(id)) return false;
+            if (i > 0 && ds && id.dataSource && low(id.dataSource) !== ds) return false;
+            if (uid) { if (seen.has(uid)) return false; seen.add(uid); }
+            return true;
+          });
+          if (keep.length < 2) {
+            toast('No other study from the same archive to compare with.', { getBoundingClientRect: () => ({ bottom: 56, right: window.innerWidth / 2 + 170 }) });
+            return undefined;
+          }
+          m.studyIds = keep;
+        }
+      } catch (e) { /* leave the viewer's list */ }
+      return f.apply(this, arguments);
+    };
+    return true;
+  }
+  let cmpDone = false;
   // The SR/PDF button does nothing for a study with no structured report or
   // PDF, so it looks switched off there. Only the series' type codes are
   // checked; nothing else about the study is read.
@@ -4689,7 +4794,7 @@
       if (h > 40 && h < 400 && Math.abs(h - b.height) >= 1) { bx.style.setProperty('height', h + 'px', 'important'); bx.dataset.vtFit = '1'; }
     }
   };
-  setInterval(() => { placeSkinBtn(); alignSkinBtn(); studyBoxFit(); srIcon(); }, 1000);
+  setInterval(() => { placeSkinBtn(); alignSkinBtn(); studyBoxFit(); srIcon(); if (!cmpDone) cmpDone = !!patchCompare(); }, 1000);
   setInterval(reportPage, 100);
   window.addEventListener('keydown', (e) => {
     if (!(e.altKey && e.shiftKey && e.code === 'KeyL') || e.repeat) return;
