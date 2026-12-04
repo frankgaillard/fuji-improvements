@@ -1,0 +1,45 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+body{margin:0;background:#000}
+.grid{display:grid;grid-template-columns:400px 400px;gap:4px;width:804px}
+.TileView_IV{position:relative;width:400px;height:400px;background:#111;overflow:hidden}
+.vp{position:absolute;inset:0}
+.Localizer_LC_IV{position:absolute;left:0;top:199px;width:400px;height:2px;background:yellow}
+</style></head><body>
+<div class="grid" id="g"></div>
+<script>
+// Minimal stand-in for the viewer's plane objects, with real 3D geometry.
+(function(){
+  class Point{constructor(x=0,y=0,z=0){this.x=x;this.y=y;this.z=z}set(x,y,z){this.x=x;this.y=y;this.z=z}}
+  class Vector extends Point{}
+  const dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z;
+  const cross=(a,b)=>({x:a.y*b.z-a.z*b.y,y:a.z*b.x-a.x*b.z,z:a.x*b.y-a.y*b.x});
+  const S=2; // px per mm
+  class Tr{constructor(r){this.r=r}
+    right(){return cross(this.r.u,this.r.v)}
+    convertPatientToViewport(p,o){const d={x:p.x-this.r.c.x,y:p.y-this.r.c.y,z:p.z-this.r.c.z};const R=this.right();o.set(200+dot(d,R)*S,200-dot(d,this.r.u)*S,0)}
+    convertViewportToPatient(x,y,o){const R=this.right();const a=(x-200)/S,b=-(y-200)/S;o.set(this.r.c.x+R.x*a+this.r.u.x*b,this.r.c.y+R.y*a+this.r.u.y*b,this.r.c.z+R.z*a+this.r.u.z*b)}
+  }
+  class Render{constructor(type,v,u){this.type=type;this.v=new Vector(...v);this.u=new Vector(...u);this.c=new Point(0,0,0);this.tr=new Tr(this);this.loc=null}
+    getPlaneType(){return this.type}
+    getDirectionVectors(v,u){v.set(this.v.x,this.v.y,this.v.z);if(u)u.set(this.u.x,this.u.y,this.u.z)}
+    updateDirectionVectors(v,u,p){this.v=new Vector(v.x,v.y,v.z);this.u=new Vector(u.x,u.y,u.z);if(p)this.c=new Point(p.x,p.y,p.z);window.__calls.push('dir:'+PT[this.type])}
+    getImageData(){return{getTransformation:()=>this.tr}}
+    getNearestSlabPosition(p){return p}
+    updateSlabPosition(p){const k=(p.x-this.c.x)*this.v.x+(p.y-this.c.y)*this.v.y+(p.z-this.c.z)*this.v.z;this.c=new Point(this.c.x+this.v.x*k,this.c.y+this.v.y*k,this.c.z+this.v.z*k);window.__calls.push('slab:'+PT[this.type])}
+    setLocalizerPosition(p){this.loc=p}
+    getProjectionMode(){return this.pm||3} setProjectionMode(m){this.pm=m;if(m===3)this.th=1;else this.th=this.appliedSlabThickness||5;window.__calls.push('pm:'+PT[this.type]+':'+m)} getSlabThickness(){return this.th||1} updateSlabThickness(t){this.th=t} getMinSlabThickness(){return 1} getMaxSlabThickness(){return 200}
+  }
+  const PT={0:'Axial',1:'Coronal',2:'Sagittal',3:'Oblique',Axial:0,Coronal:1,Sagittal:2,Oblique:3};
+  window.__calls=[];
+  const defs=[[0,[0,0,1],[0,-1,0]],[1,[0,1,0],[0,0,1]],[3,[0,1,0],[0,0,1]],[2,[-1,0,0],[0,0,1]]];
+  const g=document.getElementById('g');const tvms=[];
+  for(const [t,v,u] of defs){const tile=document.createElement('div');tile.className='TileView_IV';const loc=document.createElement("div");loc.className="Localizer_LC_IV";const hb=document.createElement("div");hb.className="Horizontal_LC_IV";loc.appendChild(hb);tile.appendChild(loc);const vp=document.createElement('div');vp.className='vp';tile.appendChild(vp);g.appendChild(tile);
+    const r=new Render(t,v,u);const tvm={changedProperty:()=>{},isQuadrantView:()=>true,getTileModel:()=>({render:r}),getTileView:()=>({getTileViewportDiv:()=>tile})};tvms.push(tvm);}
+  const fvm={getTileViewModelArray:()=>tvms,changedProperty:(t,f)=>window.__calls.push('changed:'+t+':'+f)};
+  window.vendor={app:{viewer:{Rendering3DStatus:Render,Settings:{AD:{ThickMax:50}},Point,Vector,PlaneType:PT,PropertyChangeType:{Rotate:16384,Intellilink:8192,Thickness:32,RenderStatus3D:128},ProjectionMode:{Original:0,MIP:1,MinIP:2,MPR:3,AvIP:4},
+    ActionIntNavi3d:{updateObliqueLineInAllViews:()=>{}},
+    MainViewModel:{getInstance:()=>({getFrameVMKeys:()=>[0],getFrameViewModel:()=>fvm})}}}};
+  window.__tvms=tvms;
+})();
+</script></body></html>

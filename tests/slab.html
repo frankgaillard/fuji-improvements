@@ -1,0 +1,34 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+body{margin:0;background:#000}
+#FrameView0_IV{position:relative;width:600px;height:640px}
+.View_FI_IV{position:absolute;left:0;top:0;height:30px}
+.Vtype_FI_IV{display:inline-block;width:20px;height:20px;background:#555}
+.TileView_IV{position:absolute;left:0;top:40px;width:600px;height:600px;background:#111;overflow:hidden;z-index:100}
+/* As on the real viewer: the slider box has no z-index; its parts carry 501. */
+.Slider_Container_IV>*{z-index:501}
+</style></head><body>
+<div id="FrameView0_IV"><div class="View_FI_IV LeftTop"><div class="Vtype_FI_IV"><span class="fmsicons mode2D"></span></div></div><div class="TileView_IV" id="t"></div><div class="Slider_Container_IV" style="position:absolute;left:5px;top:200px;width:78px;height:278px"><span class="SliderBar_IV" style="position:absolute;left:38px;top:0;width:2px;height:278px"></span><div class="Slider_Thumb_IV" style="position:absolute;left:30px;top:200px;width:18px;height:10px"></div><div class="Slider_Label_IV" style="position:absolute;left:50px;top:200px">9</div></div></div>
+<script>
+// Stand-in for one 2D stack the viewer can thicken, and its slab mode.
+(function(){
+  window.__calls=[];
+  const VT={TwoD:1,ThreeD:2,P3D:4};
+  class R2{getProjectionMode(){return 0} setProjectionMode(){}}
+  class P3D{constructor(n){this.n=n;this.pm=1}
+    getThickSlabNeighbourCount(){return Math.floor(this.n)} setThickSlabParams(n){this.n=n;window.__calls.push('n:'+n)}
+    getProjectionMode(){return this.n?this.pm:0} setProjectionMode(m){this.pm=m;window.__calls.push('pm:'+m)}}
+  const tile=document.getElementById('t');
+  const tm={render:new R2(),vt:VT.TwoD,getViewerType(){return this.vt},getImageData:()=>({stack:true})};
+  const tvm={changedProperty:(t,f)=>window.__calls.push('changed:'+t+':'+f),getTileModel:()=>tm,getTileView:()=>({getTileViewportDiv:()=>tile}),getStudyIdentifier:()=>'s'};
+  const fvm={getTileViewModelArray:()=>[tvm],changedProperty:()=>{}};
+  const ActionThickness={isReadyToThick:(img)=>!!img.stack,
+    startThickSlabMode:(f,t,cnt)=>{window.__calls.push('start:'+cnt+':'+(f===fvm));tm.vt=VT.P3D;tm.render=new P3D(cnt);},
+    cancelThickSlabMode:(f,t)=>{window.__calls.push('cancel:'+(f===fvm));tm.vt=VT.TwoD;tm.render=new R2();}};
+  window.vendor={app:{viewer:{Rendering3DStatus:class{},Settings:{AD:{ThickMax:128,SlabMaxCount:100,IsTMV:false}},PlaneType:{Axial:0,Coronal:1,Sagittal:2,Oblique:3},
+    PropertyChangeType:{Thickness:32,RenderStatus3D:128},ProjectionMode:{Original:0,MIP:1,MinIP:2,MPR:3,AvIP:4},ViewerType:VT,ActionThickness,
+    StudyContext:{isReadOnlyStudy:()=>false},Action3d:{updateP3dViewport:(f)=>window.__calls.push('p3d:'+(f===fvm))},
+    MainViewModel:{getInstance:()=>({getFrameVMKeys:()=>[0],getFrameViewModel:()=>fvm})}}}};
+  window.__tm=tm;
+})();
+</script></body></html>

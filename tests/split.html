@@ -1,0 +1,33 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+body{margin:0;background:#000}
+#MainView{position:absolute;left:0;top:40px;width:804px;height:804px;overflow:hidden}
+#FrameView0_IV{position:absolute;left:0;top:0;width:804px;height:804px}
+.TileView_IV{position:absolute;background:#111;overflow:hidden}
+canvas{position:absolute;left:0;top:0}
+</style></head><body>
+<div id="MainView"><div id="FrameView0_IV"></div></div>
+<script>
+// Stand-in for the viewer's 2x2 layout: the frame places its four tiles
+// (PositionTilesInFrame) and each tile sizes its div and canvas
+// (setTileDimension), as the real viewer does.
+(function(){
+  class Rect{constructor(l,t,w,h){this.left=l;this.top=t;this.width=w;this.height=h}isEqual(r){return !!r&&r.left===this.left&&r.top===this.top&&r.width===this.width&&r.height===this.height}}
+  window.__calls=[];
+  const frame=document.getElementById('FrameView0_IV');
+  class TVM{constructor(i,f){this.i=i;this.f=f;this.div=document.createElement('div');this.div.className='TileView_IV';this.div.id='FrameView0_IV_Tile'+i;this.cv=document.createElement('canvas');this.div.appendChild(this.cv);frame.appendChild(this.div);this.tileDimension=null}
+    isQuadrantView(){return this.f.tileVMArray.length===4}
+    getTileView(){return{getTileViewportDiv:()=>this.div}}
+    getTileModel(){return{render:null}}
+    setTileDimension(r){this.tileDimension=r;const s=this.div.style;s.left=r.left+'px';s.top=r.top+'px';s.width=r.width+'px';s.height=r.height+'px';this.cv.width=r.width;this.cv.height=r.height;window.__calls.push('dim'+this.i+':'+r.width+'x'+r.height)}}
+  class FVM{constructor(){this.tileVMArray=[];this.span={spanCount:1}}
+    getTileViewModelArray(){return this.tileVMArray}
+    setFrameSize(w,h){this.cacheWidth=w;this.cacheHeight=h;this.PositionTilesInFrame(w,h)}
+    PositionTilesInFrame(w,h){const tw=Math.floor((w-4)/2),th=Math.floor((h-4)/2);
+      [[0,0],[1,0],[0,1],[1,1]].forEach(([c,r],i)=>this.tileVMArray[i].setTileDimension(new Rect(c*(tw+4),r*(th+4),tw,th)))}
+    changedProperty(t,x){window.__calls.push('changed:'+t)}}
+  const f=new FVM();for(let i=0;i<4;i++)f.tileVMArray.push(new TVM(i,f));f.setFrameSize(804,804);
+  window.__f=f;
+  window.vendor={app:{viewer:{PropertyChangeType:{Rotate:16384},MainViewModel:{getInstance:()=>({getFrameVMKeys:()=>[0],getFrameViewModel:()=>f})}}}};
+})();
+</script></body></html>
